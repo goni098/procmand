@@ -1,0 +1,5 @@
+#!/bin/sh
+
+echo "panic process started"
+echo "intentional procman test panic" >&2
+exit 101

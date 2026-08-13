@@ -1,0 +1,5 @@
+#!/bin/sh
+
+echo "started 10-second"
+sleep 10
+echo "completed 10-second"

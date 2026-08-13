@@ -1,0 +1,14 @@
+[package]
+name = "procman"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+chrono = { workspace = true, features = ["serde"] }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+nix = { version = "0.31", features = ["process", "signal"] }
+tokio = { workspace = true, features = ["fs", "io-util", "process"] }

@@ -1,0 +1,8 @@
+#!/bin/sh
+
+trap 'exit 0' TERM INT
+while :; do
+    echo "stdout tick"
+    echo "stderr tick" >&2
+    sleep 0.05
+done
