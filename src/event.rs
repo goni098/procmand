@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{BotKind, ExitInfo, OwnerId, ProcessId, ProcessInfo};
+use crate::{ExitInfo, ProcessId, ProcessInfo};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OutputStream {
@@ -25,8 +25,7 @@ pub enum ProcessEvent {
     },
     Output {
         id: ProcessId,
-        owner_id: OwnerId,
-        bot_kind: BotKind,
+        name: String,
         stream: OutputStream,
         line: String,
         at: DateTime<Utc>,

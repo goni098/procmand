@@ -12,7 +12,7 @@ pub(crate) fn configure(command: &mut Command) {
 
 /// Create `path` (and any missing parents) readable by the owner only:
 /// whoever can reach the socket can spawn arbitrary executables, and the log
-/// files next to it carry bot output. Directories that already exist keep
+/// files next to it carry process output. Directories that already exist keep
 /// their permissions, so a shared parent like `/tmp` is never touched.
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;

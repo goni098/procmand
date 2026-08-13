@@ -6,12 +6,11 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::{Mutex, broadcast};
 
 use crate::logs::DiskLog;
-use crate::{BotKind, OutputStream, OwnerId, ProcessEvent, ProcessId};
+use crate::{OutputStream, ProcessEvent, ProcessId};
 
 pub(crate) struct OutputMeta {
     pub id: ProcessId,
-    pub owner_id: OwnerId,
-    pub bot_kind: BotKind,
+    pub name: String,
     pub stream: OutputStream,
 }
 
@@ -71,8 +70,7 @@ async fn emit(
     let _ = logs.lock().await.append(meta.stream, &line).await;
     let _ = events.send(ProcessEvent::Output {
         id: meta.id,
-        owner_id: meta.owner_id,
-        bot_kind: meta.bot_kind.clone(),
+        name: meta.name.clone(),
         stream: meta.stream,
         line,
         at: Utc::now(),

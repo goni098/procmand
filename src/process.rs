@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -5,22 +6,21 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock, watch};
 
 use crate::logs::DiskLog;
-use crate::{BotKind, OwnerId, ProcessId, ProcessInfo, ProcessSpec, ProcessStatus};
+use crate::{ProcessId, ProcessInfo, ProcessSpec, ProcessStatus};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ProcessFilter {
-    pub owner_id: Option<OwnerId>,
-    pub bot_kind: Option<BotKind>,
+    /// Subset match: every entry here must be present with the same value in
+    /// the process's labels. Empty means no label constraint.
+    pub labels: BTreeMap<String, String>,
     pub status: Option<ProcessStatus>,
 }
 
 impl ProcessFilter {
     pub(crate) fn matches(&self, process: &ProcessInfo) -> bool {
-        self.owner_id.is_none_or(|owner| owner == process.owner_id)
-            && self
-                .bot_kind
-                .as_ref()
-                .is_none_or(|kind| kind == &process.bot_kind)
+        self.labels
+            .iter()
+            .all(|(key, value)| process.labels.get(key) == Some(value))
             && self.status.is_none_or(|status| status == process.status)
     }
 }
@@ -50,9 +50,7 @@ impl ProcessRecord {
         let info = ProcessInfo {
             id,
             name: spec.name.clone(),
-            owner_id: spec.owner_id,
-            bot_kind: spec.bot_kind.clone(),
-            chain_id: spec.chain_id,
+            labels: spec.labels.clone(),
             pid: None,
             status: ProcessStatus::Stopped,
             started_at: None,

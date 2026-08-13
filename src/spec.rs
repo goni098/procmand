@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -8,106 +8,62 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct OwnerId(i64);
-
-impl OwnerId {
-    pub const fn new(value: i64) -> Self {
-        Self(value)
-    }
-
-    pub const fn get(self) -> i64 {
-        self.0
-    }
-}
-
-impl From<i64> for OwnerId {
-    fn from(value: i64) -> Self {
-        Self::new(value)
-    }
-}
-
-impl std::fmt::Display for OwnerId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct BotKind(String);
-
-impl BotKind {
-    pub fn new(value: impl Into<String>) -> Result<Self> {
-        let value = value.into();
-        if value.trim().is_empty() {
-            return Err(Error::EmptyBotKind);
-        }
-        Ok(Self(value))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<&str> for BotKind {
-    type Error = Error;
-
-    fn try_from(value: &str) -> Result<Self> {
-        Self::new(value)
-    }
-}
-
-impl TryFrom<String> for BotKind {
-    type Error = Error;
-
-    fn try_from(value: String) -> Result<Self> {
-        Self::new(value)
-    }
-}
-
-impl std::fmt::Display for BotKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProcessSpec {
     pub name: String,
-    pub owner_id: OwnerId,
-    pub bot_kind: BotKind,
-    pub chain_id: i64,
+    /// Free-form key/value metadata. Filterable via
+    /// [`crate::ProcessFilter::labels`] and shown by `procmand ls` and
+    /// `procmand get`. Keys must be non-empty.
+    pub labels: BTreeMap<String, String>,
     pub program: PathBuf,
+    /// When set, the child is launched as `interpreter program args...`
+    /// instead of `program args...` — e.g. `/usr/bin/python3` or `node` with
+    /// `program` pointing at a script that need not be executable itself.
+    /// There is no auto-detection from the program's file extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interpreter: Option<PathBuf>,
     pub args: Vec<OsString>,
     pub cwd: Option<PathBuf>,
     pub env: HashMap<String, String>,
     pub stop_timeout: Duration,
-    /// When the spec was created, i.e. when the bot was spawned. Mirrored onto
-    /// [`crate::ProcessInfo`], so readers get it without asking for the spec.
+    /// When the spec was created, i.e. when the process was spawned. Mirrored
+    /// onto [`crate::ProcessInfo`], so readers get it without asking for the
+    /// spec.
     pub spawn_at: DateTime<Utc>,
 }
 
 impl ProcessSpec {
-    pub fn new(
-        name: impl Into<String>,
-        owner_id: impl Into<OwnerId>,
-        bot_kind: BotKind,
-        chain_id: i64,
-        program: impl Into<PathBuf>,
-    ) -> Self {
+    pub fn new(name: impl Into<String>, program: impl Into<PathBuf>) -> Self {
         Self {
             name: name.into(),
-            owner_id: owner_id.into(),
-            bot_kind,
-            chain_id,
+            labels: BTreeMap::new(),
             program: program.into(),
+            interpreter: None,
             args: Vec::new(),
             cwd: None,
             env: HashMap::new(),
             stop_timeout: Duration::from_secs(10),
             spawn_at: Utc::now(),
         }
+    }
+
+    pub fn label(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.labels.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn labels(
+        mut self,
+        labels: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        self.labels
+            .extend(labels.into_iter().map(|(k, v)| (k.into(), v.into())));
+        self
+    }
+
+    pub fn interpreter(mut self, interpreter: impl Into<PathBuf>) -> Self {
+        self.interpreter = Some(interpreter.into());
+        self
     }
 
     pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
@@ -150,6 +106,16 @@ impl ProcessSpec {
         }
         if self.program.as_os_str().is_empty() {
             return Err(Error::EmptyProgram);
+        }
+        if self
+            .interpreter
+            .as_ref()
+            .is_some_and(|interpreter| interpreter.as_os_str().is_empty())
+        {
+            return Err(Error::EmptyInterpreter);
+        }
+        if self.labels.keys().any(|key| key.trim().is_empty()) {
+            return Err(Error::EmptyLabelKey);
         }
         Ok(())
     }

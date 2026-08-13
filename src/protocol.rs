@@ -23,7 +23,7 @@ pub(crate) enum Request {
     Shutdown,
 }
 
-/// A spec carries the args a bot runs with, which include its private key, so
+/// A spec carries the args a process runs with, which may include secrets, so
 /// it is only ever sent in reply to an explicit `Spec`/`SetArgs` request — never
 /// in a `ProcessInfo`, which rides in every event frame and the `ls` table.
 #[derive(Debug, Serialize, Deserialize)]

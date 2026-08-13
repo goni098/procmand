@@ -19,14 +19,15 @@ use uuid::Uuid;
 
 use procmand::{ClientOptions, ProcessFilter, ProcessManager};
 
-/// A `ProcessInfo` as procmand serialized it before `chain_id` and `spawn_at`
-/// existed — what an old daemon still sends. One line: frames are newline
-/// delimited, so a pretty-printed constant would test a truncated frame rather
-/// than a missing field.
+/// A `ProcessInfo` as the pre-extraction procman serialized it — `owner_id`
+/// and `bot_kind` instead of `labels` — which is what an old daemon still
+/// sends. One line: frames are newline delimited, so a pretty-printed constant
+/// would test a truncated frame rather than a missing field.
 const LEGACY_PROCESS_INFO: &str = concat!(
     r#"{"id":"6dd9b05f-fbfe-4ab5-b5d1-09080912a84b","name":"WIF/SOL","owner_id":42,"#,
-    r#""bot_kind":"sol-vol","pid":1234,"status":"Running","#,
-    r#""started_at":"2026-07-22T14:42:55Z","exited_at":null,"last_exit":null}"#
+    r#""bot_kind":"sol-vol","chain_id":-1,"pid":1234,"status":"Running","#,
+    r#""started_at":"2026-07-22T14:42:55Z","exited_at":null,"last_exit":null,"#,
+    r#""spawn_at":"2026-07-22T14:42:55Z"}"#
 );
 
 /// Answers a ping like any daemon, then replies to everything else with
@@ -91,7 +92,7 @@ async fn an_older_daemons_reply_names_the_upgrade_step() {
     // The frame itself is well formed; it is the new fields that are absent.
     // Asserting that keeps this test honest about which failure it reproduces.
     assert!(
-        source.to_string().contains("missing field `chain_id`"),
+        source.to_string().contains("missing field `labels`"),
         "{source}"
     );
 

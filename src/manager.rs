@@ -188,7 +188,7 @@ impl LocalProcessManager {
                 result.push(info);
             }
         }
-        result.sort_by(|a, b| (a.owner_id, &a.name).cmp(&(b.owner_id, &b.name)));
+        result.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
         result
     }
 
@@ -230,7 +230,7 @@ impl LocalProcessManager {
         if let Some(err) = first_error {
             return Err(err);
         }
-        infos.sort_by(|a, b| (a.owner_id, &a.name).cmp(&(b.owner_id, &b.name)));
+        infos.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
         Ok(infos)
     }
 
@@ -308,7 +308,14 @@ impl LocalProcessManager {
         // later edit changes what the next start uses.
         let spec = record.spec.read().await.clone();
 
-        let mut command = Command::new(&spec.program);
+        let mut command = match &spec.interpreter {
+            Some(interpreter) => {
+                let mut command = Command::new(interpreter);
+                command.arg(&spec.program);
+                command
+            }
+            None => Command::new(&spec.program),
+        };
         command
             .args(&spec.args)
             .envs(&spec.env)
@@ -331,10 +338,13 @@ impl LocalProcessManager {
                 let info = runtime.info.clone();
                 drop(runtime);
                 self.publish_status(&record, info);
-                return Err(Error::Spawn {
-                    program: spec.program.display().to_string(),
-                    source,
-                });
+                let program = match &spec.interpreter {
+                    Some(interpreter) => {
+                        format!("{} {}", interpreter.display(), spec.program.display())
+                    }
+                    None => spec.program.display().to_string(),
+                };
+                return Err(Error::Spawn { program, source });
             }
         };
 
@@ -373,8 +383,7 @@ impl LocalProcessManager {
     {
         let meta = OutputMeta {
             id: record.state_tx.borrow().id,
-            owner_id: spec.owner_id,
-            bot_kind: spec.bot_kind.clone(),
+            name: spec.name.clone(),
             stream,
         };
         let events = self.inner.events.clone();

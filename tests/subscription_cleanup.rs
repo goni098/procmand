@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use procmand::{BotKind, ClientOptions, ProcessManager, ProcessSpec, ProcessStatus};
+use procmand::{ClientOptions, ProcessManager, ProcessSpec, ProcessStatus};
 use uuid::Uuid;
 
 async fn manager() -> ProcessManager {
@@ -66,7 +66,7 @@ async fn dropping_a_subscriber_releases_its_socket() {
     // A silent process. It emits no events, so a forwarding task parked on the
     // socket has nothing to wake it up — the case where a subscription that
     // ignores the dropped receiver would be held open forever.
-    let spec = ProcessSpec::new("quiet", 7, BotKind::new("sol-vol").unwrap(), -1, "/bin/sh")
+    let spec = ProcessSpec::new("quiet", "/bin/sh")
         .args(["-c", "sleep 30"])
         .stop_timeout(Duration::from_millis(500));
     let process = manager.spawn(spec).await.unwrap();

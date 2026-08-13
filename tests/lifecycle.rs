@@ -5,16 +5,28 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use std::collections::BTreeMap;
+
 use procmand::{
-    BotKind, ClientOptions, OutputStream, OwnerId, ProcessEvent, ProcessFilter, ProcessManager,
-    ProcessSpec, ProcessStatus,
+    ClientOptions, OutputStream, ProcessEvent, ProcessFilter, ProcessManager, ProcessSpec,
+    ProcessStatus,
 };
 use uuid::Uuid;
 
-fn shell(name: &str, owner: i64, kind: &str, script: &str) -> ProcessSpec {
-    ProcessSpec::new(name, owner, BotKind::new(kind).unwrap(), -1, "/bin/sh")
+fn shell(name: &str, app: &str, script: &str) -> ProcessSpec {
+    ProcessSpec::new(name, "/bin/sh")
+        .label("app", app)
         .args(["-c", script])
         .stop_timeout(Duration::from_millis(500))
+}
+
+fn labels(
+    entries: impl IntoIterator<Item = (&'static str, &'static str)>,
+) -> BTreeMap<String, String> {
+    entries
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect()
 }
 
 async fn manager() -> (ProcessManager, ClientOptions) {
@@ -98,7 +110,7 @@ async fn wait_for_daemon_exit(options: &ClientOptions) {
 async fn client_is_isolated_from_daemon_and_processes() {
     let (first_client, options) = manager().await;
     let process = first_client
-        .spawn(shell("isolated", 42, "printer", "sleep 30"))
+        .spawn(shell("isolated", "printer", "sleep 30"))
         .await
         .unwrap();
 
@@ -117,7 +129,7 @@ async fn client_is_isolated_from_daemon_and_processes() {
 async fn fresh_daemon_is_empty_after_the_previous_daemon_stops() {
     let (client, options) = manager().await;
     client
-        .spawn(shell("temporary", 1, "printer", "sleep 30"))
+        .spawn(shell("temporary", "printer", "sleep 30"))
         .await
         .unwrap();
     client.shutdown_daemon().await.unwrap();
@@ -141,7 +153,7 @@ async fn spawn_at_dates_the_process_and_survives_a_restart() {
     let (manager, _) = manager().await;
     let before = chrono::Utc::now();
     let process = manager
-        .spawn(shell("timestamped", 5, "sol-vol", "sleep 30"))
+        .spawn(shell("timestamped", "worker", "sleep 30"))
         .await
         .unwrap();
 
@@ -171,7 +183,6 @@ async fn captures_output_and_does_not_restart_failed_process() {
     let info = manager
         .spawn(shell(
             "failure",
-            42,
             "printer",
             "printf 'hello\\n'; printf 'oops\\n' >&2; exit 7",
         ))
@@ -192,8 +203,7 @@ async fn captures_output_and_does_not_restart_failed_process() {
     .unwrap();
 
     let failed = wait_for_status(&manager, info.id, ProcessStatus::Failed).await;
-    assert_eq!(failed.owner_id, OwnerId::new(42));
-    assert_eq!(failed.bot_kind.as_str(), "printer");
+    assert_eq!(failed.labels, labels([("app", "printer")]));
     assert_eq!(failed.last_exit.unwrap().code, Some(7));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(
@@ -207,36 +217,72 @@ async fn captures_output_and_does_not_restart_failed_process() {
 async fn supports_explicit_lifecycle_and_metadata_filters() {
     let (manager, _) = manager().await;
     let one = manager
-        .spawn(shell("shared-name", 1, "printer", "sleep 30"))
+        .spawn(shell("shared-name", "printer", "sleep 30").label("env", "prod"))
         .await
         .unwrap();
     let two = manager
-        .spawn(shell("shared-name", 2, "sol-vol", "sleep 30"))
+        .spawn(shell("shared-name", "worker", "sleep 30").label("env", "dev"))
         .await
         .unwrap();
 
-    let by_owner = manager
+    // Subset match: `one` carries two labels, filtering by either alone hits it.
+    let by_env = manager
         .list(ProcessFilter {
-            owner_id: Some(OwnerId::new(1)),
+            labels: labels([("env", "prod")]),
             ..Default::default()
         })
         .await
         .unwrap();
-    assert_eq!(by_owner.len(), 1);
-    assert_eq!(by_owner[0].id, one.id);
+    assert_eq!(by_env.len(), 1);
+    assert_eq!(by_env[0].id, one.id);
 
-    let by_kind = manager
+    let by_app = manager
         .list(ProcessFilter {
-            bot_kind: Some(BotKind::new("sol-vol").unwrap()),
+            labels: labels([("app", "worker")]),
             ..Default::default()
         })
         .await
         .unwrap();
-    assert_eq!(by_kind.len(), 1);
-    assert_eq!(by_kind[0].id, two.id);
+    assert_eq!(by_app.len(), 1);
+    assert_eq!(by_app[0].id, two.id);
+
+    // Every filter entry must match: a combination present on no process
+    // returns nothing, even though each half matches something.
+    let mismatched = manager
+        .list(ProcessFilter {
+            labels: labels([("app", "printer"), ("env", "dev")]),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(mismatched.is_empty());
+
+    assert_eq!(
+        manager.list(ProcessFilter::default()).await.unwrap().len(),
+        2
+    );
 
     let stopped = manager.stop(one.id).await.unwrap();
     assert_eq!(stopped.status, ProcessStatus::Stopped);
+
+    let stopped_prod = manager
+        .list(ProcessFilter {
+            labels: labels([("env", "prod")]),
+            status: Some(ProcessStatus::Stopped),
+        })
+        .await
+        .unwrap();
+    assert_eq!(stopped_prod.len(), 1);
+    assert_eq!(stopped_prod[0].id, one.id);
+    let running_prod = manager
+        .list(ProcessFilter {
+            labels: labels([("env", "prod")]),
+            status: Some(ProcessStatus::Running),
+        })
+        .await
+        .unwrap();
+    assert!(running_prod.is_empty());
+
     let started = manager.start(one.id).await.unwrap();
     assert_eq!(started.status, ProcessStatus::Running);
 
@@ -247,7 +293,7 @@ async fn supports_explicit_lifecycle_and_metadata_filters() {
 async fn reconfigures_args_between_a_stop_and_the_next_start() {
     let (manager, _) = manager().await;
     let process = manager
-        .spawn(shell("configurable", 3, "sol-vol", "echo run-1; sleep 30"))
+        .spawn(shell("configurable", "worker", "echo run-1; sleep 30"))
         .await
         .unwrap();
     wait_for_log_lines(&manager, process.id, 1).await;
@@ -296,21 +342,21 @@ async fn reconfigures_args_between_a_stop_and_the_next_start() {
 }
 
 #[tokio::test]
-async fn allows_duplicate_names_for_the_same_owner() {
+async fn allows_duplicate_names_and_labels() {
     let (manager, _) = manager().await;
     let first = manager
-        .spawn(shell("twin", 7, "printer", "sleep 30"))
+        .spawn(shell("twin", "twin-app", "sleep 30"))
         .await
         .unwrap();
     let second = manager
-        .spawn(shell("twin", 7, "printer", "sleep 30"))
+        .spawn(shell("twin", "twin-app", "sleep 30"))
         .await
         .unwrap();
     assert_ne!(first.id, second.id);
 
     let twins = manager
         .list(ProcessFilter {
-            owner_id: Some(OwnerId::new(7)),
+            labels: labels([("app", "twin-app")]),
             ..Default::default()
         })
         .await
@@ -325,7 +371,6 @@ async fn subscribe_streams_only_the_given_process() {
     let noisy = manager
         .spawn(shell(
             "noisy",
-            1,
             "printer",
             "while :; do echo noise; sleep 0.05; done",
         ))
@@ -334,7 +379,6 @@ async fn subscribe_streams_only_the_given_process() {
     let target = manager
         .spawn(shell(
             "target",
-            2,
             "printer",
             "while :; do echo target-line; sleep 0.05; done",
         ))
@@ -391,11 +435,11 @@ async fn replies_with_an_error_to_an_undecodable_request() {
 async fn stops_all_processes_at_once() {
     let (manager, _) = manager().await;
     let one = manager
-        .spawn(shell("all-one", 1, "printer", "sleep 30"))
+        .spawn(shell("all-one", "printer", "sleep 30"))
         .await
         .unwrap();
     let two = manager
-        .spawn(shell("all-two", 2, "printer", "sleep 30"))
+        .spawn(shell("all-two", "printer", "sleep 30"))
         .await
         .unwrap();
 
@@ -419,16 +463,11 @@ async fn stops_all_processes_at_once() {
 async fn flushes_logs_per_process_and_for_everything() {
     let (manager, _) = manager().await;
     let one = manager
-        .spawn(shell(
-            "flush-one",
-            1,
-            "printer",
-            "printf 'a\\nb\\n'; sleep 30",
-        ))
+        .spawn(shell("flush-one", "printer", "printf 'a\\nb\\n'; sleep 30"))
         .await
         .unwrap();
     let two = manager
-        .spawn(shell("flush-two", 2, "printer", "printf 'c\\n'; sleep 30"))
+        .spawn(shell("flush-two", "printer", "printf 'c\\n'; sleep 30"))
         .await
         .unwrap();
     wait_for_log_lines(&manager, one.id, 2).await;
@@ -453,13 +492,7 @@ async fn flushes_logs_per_process_and_for_everything() {
 async fn failed_spawn_does_not_leave_a_ghost_record() {
     let (manager, _) = manager().await;
     let result = manager
-        .spawn(ProcessSpec::new(
-            "ghost",
-            1,
-            BotKind::new("printer").unwrap(),
-            -1,
-            "/nonexistent/program",
-        ))
+        .spawn(ProcessSpec::new("ghost", "/nonexistent/program"))
         .await;
     assert!(
         matches!(result, Err(procmand::Error::Daemon { ref code, .. }) if code == "spawn"),
@@ -485,7 +518,6 @@ async fn stop_kills_descendants_that_outlive_the_leader() {
     let process = manager
         .spawn(shell(
             "leaves-descendant",
-            1,
             "printer",
             "( trap '' TERM; echo ready; while :; do sleep 0.2; done ) & exec sleep 30",
         ))
@@ -528,7 +560,6 @@ async fn publishes_all_output_before_the_exit_event() {
     manager
         .spawn(shell(
             "chatty",
-            1,
             "printer",
             "i=0; while [ $i -lt 100 ]; do i=$((i+1)); echo line-$i; done",
         ))
@@ -567,7 +598,7 @@ async fn sigterm_stops_the_daemon_and_its_processes() {
         .unwrap();
     let manager = connect_when_ready(&options).await;
     let process = manager
-        .spawn(shell("term-victim", 1, "printer", "sleep 30"))
+        .spawn(shell("term-victim", "printer", "sleep 30"))
         .await
         .unwrap();
     let bot_pid = process.pid.unwrap();
@@ -645,7 +676,6 @@ async fn stop_escalates_to_sigkill_after_the_timeout() {
         .spawn(
             shell(
                 "ignores-term",
-                1,
                 "printer",
                 "trap '' TERM; echo ready; while :; do sleep 1; done",
             )

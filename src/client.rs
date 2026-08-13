@@ -57,7 +57,7 @@ impl ProcessManager {
         expect_process(self.request(Request::Stop(id)).await?)
     }
 
-    /// Stop every managed process; returns them sorted by owner and name.
+    /// Stop every managed process; returns them sorted by name, then id.
     pub async fn stop_all(&self) -> Result<Vec<ProcessInfo>> {
         match self.request(Request::StopAll).await? {
             Response::Processes(processes) => Ok(processes),

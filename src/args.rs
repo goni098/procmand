@@ -4,15 +4,17 @@ use std::ffi::OsString;
 /// Read an argument list back as the options it sets, keyed by the snake_case
 /// name of the flag: `--rpc-url https://rpc --slippage 1` becomes
 /// `[("rpc_url", "https://rpc"), ("slippage", "1")]`, which is the name the
-/// bot's own clap `Cli` field carries.
+/// child's own clap `Cli` field carries.
 ///
 /// `--flag=value` carries its own value, and a flag given without one
 /// (`--dry-run`) reads as `"true"` — the value clap gives that field. Two
 /// shapes are deliberately not reconstructed, because the arg list alone does
-/// not say which is which without the bot's clap definition: a value that
+/// not say which is which without the child's clap definition: a value that
 /// itself starts with `-` (a negative number) reads as the next flag rather
 /// than as the previous flag's value, and a positional argument, having no
-/// flag to be named by, is dropped.
+/// flag to be named by, is dropped. That is also why an interpreted script
+/// belongs in `ProcessSpec::program` with `ProcessSpec::interpreter` set,
+/// never as the first arg: as a positional it would vanish from this view.
 ///
 /// Options keep the order they were given in. A flag repeated across the list
 /// (clap's `Vec` fields) keeps one entry per occurrence here; [`options_map`]

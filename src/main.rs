@@ -6,12 +6,12 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use clap::{Parser, Subcommand};
 use procmand::{
-    BotKind, ClientOptions, DaemonOptions, OwnerId, ProcessEvent, ProcessFilter, ProcessId,
-    ProcessInfo, ProcessManager, ProcessStatus, run_daemon,
+    ClientOptions, DaemonOptions, ProcessEvent, ProcessFilter, ProcessId, ProcessInfo,
+    ProcessManager, ProcessStatus, run_daemon,
 };
 
 #[derive(Parser)]
-#[command(name = "procmand", about = "Manage isolated bot processes")]
+#[command(name = "procmand", about = "Manage isolated child processes")]
 struct Cli {
     #[command(subcommand)]
     command: CommandName,
@@ -26,12 +26,10 @@ enum CommandName {
         /// Continuously refresh until Ctrl-C.
         #[arg(short, long)]
         watch: bool,
-        /// Only processes belonging to this owner id.
-        #[arg(long)]
-        owner: Option<i64>,
-        /// Only processes of this bot kind.
-        #[arg(long)]
-        kind: Option<String>,
+        /// Only processes carrying this label; repeatable, e.g.
+        /// `--label app=indexer --label env=prod`.
+        #[arg(long = "label", value_name = "KEY=VALUE", value_parser = parse_label)]
+        labels: Vec<(String, String)>,
         /// Only processes in this status (starting|running|stopping|stopped|exited|failed).
         #[arg(long)]
         status: Option<ProcessStatus>,
@@ -109,10 +107,9 @@ async fn main() {
         CommandName::D => start_daemon().await,
         CommandName::Ls {
             watch,
-            owner,
-            kind,
+            labels,
             status,
-        } => list(watch, owner, kind, status).await,
+        } => list(watch, labels, status).await,
         CommandName::Start { id } => start(&id).await,
         CommandName::Stop { id, all } => stop(id.as_deref(), all).await,
         CommandName::Rm { id } => remove(&id).await,
@@ -183,15 +180,20 @@ async fn daemon() -> procmand::Result<()> {
     .await
 }
 
+fn parse_label(value: &str) -> Result<(String, String), String> {
+    value
+        .split_once('=')
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .ok_or_else(|| format!("expected KEY=VALUE, got '{value}'"))
+}
+
 async fn list(
     watch: bool,
-    owner: Option<i64>,
-    kind: Option<String>,
+    labels: Vec<(String, String)>,
     status: Option<ProcessStatus>,
 ) -> procmand::Result<()> {
     let filter = ProcessFilter {
-        owner_id: owner.map(OwnerId::new),
-        bot_kind: kind.map(BotKind::new).transpose()?,
+        labels: labels.into_iter().collect(),
         status,
     };
     let manager = connect().await?;
@@ -297,9 +299,7 @@ async fn get(id: &str) -> procmand::Result<()> {
     let opt = |value: Option<String>| value.unwrap_or_else(|| "-".to_owned());
     writeln!(stdout, "{:<12} {}", "id:", info.id)?;
     writeln!(stdout, "{:<12} {}", "name:", info.name)?;
-    writeln!(stdout, "{:<12} {}", "owner:", info.owner_id)?;
-    writeln!(stdout, "{:<12} {}", "bot kind:", info.bot_kind)?;
-    writeln!(stdout, "{:<12} {}", "chain id:", info.chain_id)?;
+    print_labels(&mut stdout, &info.labels)?;
     writeln!(stdout, "{:<12} {}", "status:", status(info.status))?;
     writeln!(
         stdout,
@@ -330,6 +330,14 @@ async fn get(id: &str) -> procmand::Result<()> {
     });
     writeln!(stdout, "{:<12} {}", "last exit:", opt(last_exit))?;
     writeln!(stdout, "{:<12} {}", "program:", spec.program.display())?;
+    writeln!(
+        stdout,
+        "{:<12} {}",
+        "interpreter:",
+        opt(spec
+            .interpreter
+            .map(|interpreter| interpreter.display().to_string()))
+    )?;
     print_args(&mut stdout, &spec.args)?;
     stdout.flush()?;
     Ok(())
@@ -345,6 +353,26 @@ async fn set(id: &str, args: Vec<String>) -> procmand::Result<()> {
     writeln!(stdout, "{} ({}) now starts with:", spec.name, id)?;
     print_args(&mut stdout, &spec.args)?;
     stdout.flush()?;
+    Ok(())
+}
+
+/// Render the labels one per line:
+///
+/// ```text
+/// labels:      app: indexer
+///              env: prod
+/// ```
+fn print_labels(
+    stdout: &mut impl Write,
+    labels: &std::collections::BTreeMap<String, String>,
+) -> io::Result<()> {
+    if labels.is_empty() {
+        return writeln!(stdout, "{:<12} -", "labels:");
+    }
+    for (index, (key, value)) in labels.iter().enumerate() {
+        let label = if index == 0 { "labels:" } else { "" };
+        writeln!(stdout, "{label:<12} {key}: {value}")?;
+    }
     Ok(())
 }
 
@@ -491,19 +519,17 @@ fn print_processes(processes: &[ProcessInfo], clear: bool) -> io::Result<()> {
     // Timestamps are UTC, like every other time procmand prints.
     writeln!(
         stdout,
-        "{:<8} {:<18} {:>10} {:<10} {:>7} {:>7} {:<8} {:>6} {:<14} {:<14} EXITED",
-        "ID", "NAME", "OWNER", "KIND", "CHAIN", "PID", "STATUS", "UPTIME", "SPAWNED", "STARTED",
+        "{:<8} {:<18} {:<24} {:>7} {:<8} {:>6} {:<14} {:<14} EXITED",
+        "ID", "NAME", "LABELS", "PID", "STATUS", "UPTIME", "SPAWNED", "STARTED",
     )?;
     for process in processes {
         let id = process.id.to_string();
         writeln!(
             stdout,
-            "{:<8} {:<18} {:>10} {:<10} {:>7} {:>7} {:<8} {:>6} {:<14} {:<14} {}",
+            "{:<8} {:<18} {:<24} {:>7} {:<8} {:>6} {:<14} {:<14} {}",
             &id[..8],
             truncate(&process.name, 18),
-            process.owner_id,
-            truncate(process.bot_kind.as_str(), 10),
-            process.chain_id,
+            truncate(&render_labels(&process.labels), 24),
             process
                 .pid
                 .map(|pid| pid.to_string())
@@ -516,6 +542,17 @@ fn print_processes(processes: &[ProcessInfo], clear: bool) -> io::Result<()> {
         )?;
     }
     stdout.flush()
+}
+
+fn render_labels(labels: &std::collections::BTreeMap<String, String>) -> String {
+    if labels.is_empty() {
+        return "-".to_owned();
+    }
+    labels
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn print_line(line: &str) -> io::Result<()> {

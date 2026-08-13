@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use procmand::{BotKind, ClientOptions, ProcessManager, ProcessSpec};
+use procmand::{ClientOptions, ProcessManager, ProcessSpec};
 use uuid::Uuid;
 
 fn cargo_binary(name: &str) -> PathBuf {
@@ -77,13 +77,11 @@ async fn cli_starts_lists_and_shuts_down_daemon() {
     .await
     .unwrap();
     let process = manager
-        .spawn(ProcessSpec::new(
-            "cli-visible-bot",
-            987,
-            BotKind::new("cli-kind").unwrap(),
-            8453,
-            mock_binary("loop_forever"),
-        ))
+        .spawn(
+            ProcessSpec::new("cli-visible-bot", mock_binary("loop_forever"))
+                .label("app", "cli-kind")
+                .label("env", "prod"),
+        )
         .await
         .unwrap();
 
@@ -107,11 +105,9 @@ async fn cli_starts_lists_and_shuts_down_daemon() {
     let output = list.wait_with_output().unwrap();
     let table = String::from_utf8(output.stdout).unwrap();
     assert!(table.contains("cli-visible-bot"));
-    assert!(table.contains("cli-kind"));
-    assert!(table.contains("987"));
+    assert!(table.contains("app=cli-kind,env=prod"), "{table}");
     assert!(table.contains("online"));
     assert!(table.contains(&process.id.to_string()[..8]));
-    assert!(table.contains("8453"), "{table}");
     // A live process shows when it was spawned and when its child started, and
     // leaves the exit column empty.
     let spawned = process.spawn_at.format("%m-%d %H:%M:%S").to_string();
@@ -161,14 +157,9 @@ async fn cli_stops_all_and_flushes_logs() {
     .await
     .unwrap();
     let spawn = |name: &str| {
-        ProcessSpec::new(
-            name,
-            1,
-            BotKind::new("cli-kind").unwrap(),
-            -1,
-            mock_binary("loop_forever"),
-        )
-        .stop_timeout(Duration::from_millis(500))
+        ProcessSpec::new(name, mock_binary("loop_forever"))
+            .label("app", "cli-kind")
+            .stop_timeout(Duration::from_millis(500))
     };
     let one = manager.spawn(spawn("all-one")).await.unwrap();
     let two = manager.spawn(spawn("all-two")).await.unwrap();
@@ -212,15 +203,10 @@ async fn cli_shows_and_overrides_process_args() {
     .unwrap();
     let process = manager
         .spawn(
-            ProcessSpec::new(
-                "arg-bot",
-                42,
-                BotKind::new("cli-kind").unwrap(),
-                -1,
-                mock_binary("loop_forever"),
-            )
-            .args(["--rpc-url", "https://rpc.example", "--slippage", "1"])
-            .stop_timeout(Duration::from_millis(500)),
+            ProcessSpec::new("arg-bot", mock_binary("loop_forever"))
+                .label("app", "cli-kind")
+                .args(["--rpc-url", "https://rpc.example", "--slippage", "1"])
+                .stop_timeout(Duration::from_millis(500)),
         )
         .await
         .unwrap();
@@ -273,14 +259,9 @@ async fn cli_drives_the_full_process_lifecycle() {
     .unwrap();
     let process = manager
         .spawn(
-            ProcessSpec::new(
-                "cli-bot",
-                42,
-                BotKind::new("cli-kind").unwrap(),
-                -1,
-                mock_binary("loop_forever"),
-            )
-            .stop_timeout(Duration::from_millis(500)),
+            ProcessSpec::new("cli-bot", mock_binary("loop_forever"))
+                .label("app", "cli-kind")
+                .stop_timeout(Duration::from_millis(500)),
         )
         .await
         .unwrap();
@@ -315,13 +296,18 @@ async fn cli_drives_the_full_process_lifecycle() {
     assert!(detail.contains(&id));
     assert!(detail.contains("cli-bot"));
     assert!(detail.contains("online"));
+    assert!(detail.contains("labels:"), "{detail}");
+    assert!(detail.contains("app: cli-kind"), "{detail}");
+    assert!(detail.contains("interpreter:"), "{detail}");
 
     let stopped = stdout_of(&cli(&socket_path, &["stop", prefix]));
     assert!(stopped.contains("is stopped"));
     let by_status = stdout_of(&cli(&socket_path, &["ls", "--status", "stopped"]));
     assert!(by_status.contains("cli-bot"));
-    let other_owner = stdout_of(&cli(&socket_path, &["ls", "--owner", "999"]));
-    assert!(!other_owner.contains("cli-bot"));
+    let by_label = stdout_of(&cli(&socket_path, &["ls", "--label", "app=cli-kind"]));
+    assert!(by_label.contains("cli-bot"));
+    let other_label = stdout_of(&cli(&socket_path, &["ls", "--label", "app=absent"]));
+    assert!(!other_label.contains("cli-bot"));
 
     let started = stdout_of(&cli(&socket_path, &["start", prefix]));
     assert!(started.contains("is online"));

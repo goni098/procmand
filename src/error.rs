@@ -55,8 +55,11 @@ pub enum Error {
     #[error("program path must not be empty")]
     EmptyProgram,
 
-    #[error("bot kind must not be empty")]
-    EmptyBotKind,
+    #[error("interpreter path must not be empty")]
+    EmptyInterpreter,
+
+    #[error("label key must not be empty")]
+    EmptyLabelKey,
 
     #[error("process {0} is active")]
     Active(ProcessId),
@@ -100,7 +103,8 @@ impl Error {
             Self::Removed(_) => "removed",
             Self::EmptyName => "empty_name",
             Self::EmptyProgram => "empty_program",
-            Self::EmptyBotKind => "empty_bot_kind",
+            Self::EmptyInterpreter => "empty_interpreter",
+            Self::EmptyLabelKey => "empty_label_key",
             Self::Active(_) => "active",
             Self::Spawn { .. } => "spawn",
             Self::Signal { .. } => "signal",

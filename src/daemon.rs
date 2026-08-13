@@ -56,8 +56,8 @@ pub async fn run_daemon(options: DaemonOptions) -> Result<()> {
 
     loop {
         tokio::select! {
-            // A killed daemon must not orphan its bots: with no persisted
-            // registry they would keep trading unmanageable. Treat SIGTERM
+            // A killed daemon must not orphan its children: with no persisted
+            // registry they would keep running unmanageable. Treat SIGTERM
             // and SIGINT exactly like a shutdown request, best-effort — the
             // daemon is going down either way.
             _ = sigterm.recv() => {

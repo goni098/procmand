@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use procmand::{
-    BotKind, ClientOptions, OutputStream, ProcessEvent, ProcessFilter, ProcessManager, ProcessSpec,
+    ClientOptions, OutputStream, ProcessEvent, ProcessFilter, ProcessManager, ProcessSpec,
     ProcessStatus,
 };
 use tokio::sync::mpsc;
@@ -63,8 +63,9 @@ async fn connect_when_ready(options: &ClientOptions) -> ProcessManager {
     .expect("daemon did not start")
 }
 
-fn binary(name: &str, kind: &str, path: impl AsRef<Path>) -> ProcessSpec {
-    ProcessSpec::new(name, 101, BotKind::new(kind).unwrap(), -1, path.as_ref())
+fn binary(name: &str, app: &str, path: impl AsRef<Path>) -> ProcessSpec {
+    ProcessSpec::new(name, path.as_ref())
+        .label("app", app)
         .stop_timeout(Duration::from_millis(500))
 }
 
@@ -231,7 +232,7 @@ async fn panic_is_failed_and_does_not_crash_the_daemon() {
     .await;
     assert!(!failed.last_exit.unwrap().success);
 
-    // A successful request after the panic proves that only the bot process
+    // A successful request after the panic proves that only the child process
     // failed; the daemon remains alive and responsive.
     assert_eq!(
         manager.list(ProcessFilter::default()).await.unwrap().len(),

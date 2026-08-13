@@ -1,10 +1,9 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-use crate::{BotKind, OwnerId};
 
 /// Name of the environment variable the daemon injects into every spawned
 /// child, carrying that child's own [`ProcessId`] as a string. Not part of
@@ -94,9 +93,7 @@ pub struct ExitInfo {
 pub struct ProcessInfo {
     pub id: ProcessId,
     pub name: String,
-    pub owner_id: OwnerId,
-    pub bot_kind: BotKind,
-    pub chain_id: i64,
+    pub labels: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
     pub status: ProcessStatus,
@@ -106,7 +103,7 @@ pub struct ProcessInfo {
     pub exited_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_exit: Option<ExitInfo>,
-    /// When the bot was spawned, mirrored from its spec.
+    /// When the process was spawned, mirrored from its spec.
     ///
     /// Unlike `started_at`/`exited_at`, which describe the current child and
     /// are cleared by every start, this survives restarts: it dates the

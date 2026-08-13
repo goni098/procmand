@@ -7,7 +7,7 @@ use tokio::io::AsyncWriteExt;
 use crate::{OutputStream, Result};
 
 /// Size at which the live log file is rotated to `<name>.1`, bounding the
-/// disk a long-running bot can consume.
+/// disk a long-running process can consume.
 const MAX_LOG_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
 /// How many rotated files (`<name>.1` .. `<name>.N`, newest first) are kept;
@@ -94,7 +94,7 @@ impl DiskLog {
     async fn open(&mut self) -> Result<()> {
         let mut options = tokio::fs::OpenOptions::new();
         options.create(true).append(true);
-        // Applied on creation only: bot output is owner-only even if the
+        // Applied on creation only: process output is owner-only even if the
         // log directory's permissions are later loosened.
         options.mode(0o600);
         let file = options.open(&self.path).await?;
@@ -249,7 +249,8 @@ mod tests {
     fn reads_unmarked_lines_as_stdout() {
         // A log file written by an older procmand, or one a marker-less line
         // ended up in: it still tails, attributed to stdout.
-        let path = std::env::temp_dir().join(format!("procmand-plain-{}.log", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("procmand-plain-{}.log", uuid::Uuid::new_v4()));
         std::fs::write(&path, "plain\nO|marked\n|bar\n").unwrap();
         assert_eq!(
             tail_file(path.clone(), 10).unwrap(),
