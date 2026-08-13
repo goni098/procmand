@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use procman::{
+use procmand::{
     BotKind, ClientOptions, OutputStream, ProcessEvent, ProcessFilter, ProcessManager, ProcessSpec,
     ProcessStatus,
 };
@@ -37,9 +37,9 @@ fn mock_binary(name: &str) -> PathBuf {
 }
 
 fn start_daemon(options: &ClientOptions) {
-    let mut daemon = Command::new(cargo_binary("procman"))
-        .env("PROCMAN_INTERNAL_DAEMON", "1")
-        .env("PROCMAN_SOCKET", &options.socket_path)
+    let mut daemon = Command::new(cargo_binary("procmand"))
+        .env("PROCMAND_INTERNAL_DAEMON", "1")
+        .env("PROCMAND_SOCKET", &options.socket_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -70,10 +70,10 @@ fn binary(name: &str, kind: &str, path: impl AsRef<Path>) -> ProcessSpec {
 
 async fn wait_for_status(
     manager: &ProcessManager,
-    id: procman::ProcessId,
+    id: procmand::ProcessId,
     expected: ProcessStatus,
     timeout: Duration,
-) -> procman::ProcessInfo {
+) -> procmand::ProcessInfo {
     tokio::time::timeout(timeout, async {
         loop {
             let info = manager.get(id).await.unwrap().unwrap();
@@ -219,7 +219,7 @@ async fn panic_is_failed_and_does_not_crash_the_daemon() {
     wait_for_output(
         &mut stderr_events,
         OutputStream::Stderr,
-        "intentional procman test panic",
+        "intentional procmand test panic",
     )
     .await;
     let failed = wait_for_status(

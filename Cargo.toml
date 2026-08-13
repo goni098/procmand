@@ -1,14 +1,34 @@
 [package]
-name = "procman"
+name = "procmand"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "PM2-style Unix process-manager daemon and client: spawn, supervise (no automatic restarts), label, and stream logs of child processes over a JSON Unix-socket protocol"
+license = "MIT"
+repository = "https://github.com/goni098/procmand"
+readme = "README.md"
+keywords = ["process-manager", "daemon", "supervisor", "unix", "pm2"]
+categories = ["command-line-utilities", "os::unix-apis", "asynchronous"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
 
 [dependencies]
-chrono = { workspace = true, features = ["serde"] }
-clap.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
 nix = { version = "0.31", features = ["process", "signal"] }
-tokio = { workspace = true, features = ["fs", "io-util", "process"] }
+tokio = { version = "1", features = [
+    "macros",
+    "rt-multi-thread",
+    "time",
+    "net",
+    "signal",
+    "sync",
+    "fs",
+    "io-util",
+    "process",
+] }

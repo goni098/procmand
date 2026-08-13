@@ -14,27 +14,27 @@ pub enum Error {
 
     #[error(
         "cannot decode the daemon's reply ({0}); the daemon listening at this \
-         socket is an older procman build than this client. Both are the same \
+         socket is an older procmand build than this client. Both are the same \
          binary, so upgrading the binary does not upgrade the running daemon — \
-         stop it with `procman shutdown`, then start the new one with \
-         `procman d`. That stops every managed process."
+         stop it with `procmand shutdown`, then start the new one with \
+         `procmand d`. That stops every managed process."
     )]
     Incompatible(serde_json::Error),
 
     #[error("protocol frame exceeds {0} bytes")]
     FrameTooLarge(u64),
 
-    #[error("procman daemon error ({code}): {message}")]
+    #[error("procmand daemon error ({code}): {message}")]
     Daemon { code: String, message: String },
 
-    #[error("failed to start procman daemon '{program}': {source}")]
+    #[error("failed to start procmand daemon '{program}': {source}")]
     DaemonStart {
         program: String,
         #[source]
         source: io::Error,
     },
 
-    #[error("a procman daemon is already listening at {0}")]
+    #[error("a procmand daemon is already listening at {0}")]
     DaemonAlreadyRunning(String),
 
     #[error(

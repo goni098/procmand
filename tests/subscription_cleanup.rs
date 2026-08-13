@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use procman::{BotKind, ClientOptions, ProcessManager, ProcessSpec, ProcessStatus};
+use procmand::{BotKind, ClientOptions, ProcessManager, ProcessSpec, ProcessStatus};
 use uuid::Uuid;
 
 async fn manager() -> ProcessManager {
@@ -22,11 +22,11 @@ async fn manager() -> ProcessManager {
     let socket_path = PathBuf::from("/tmp").join(format!("pm-{}.sock", Uuid::new_v4()));
     let options = ClientOptions { socket_path };
 
-    let program = std::env::var_os("CARGO_BIN_EXE_procman")
-        .expect("Cargo did not provide the procman binary path");
+    let program = std::env::var_os("CARGO_BIN_EXE_procmand")
+        .expect("Cargo did not provide the procmand binary path");
     let mut daemon = Command::new(program)
-        .env("PROCMAN_INTERNAL_DAEMON", "1")
-        .env("PROCMAN_SOCKET", &options.socket_path)
+        .env("PROCMAND_INTERNAL_DAEMON", "1")
+        .env("PROCMAND_SOCKET", &options.socket_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

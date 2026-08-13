@@ -48,7 +48,7 @@ impl Default for LocalManagerOptions {
         Self {
             event_capacity: 1_024,
             max_line_bytes: 64 * 1_024,
-            log_dir: PathBuf::from(".procman/logs"),
+            log_dir: PathBuf::from(".procmand/logs"),
         }
     }
 }

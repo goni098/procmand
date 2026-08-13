@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-//! Upgrading procman replaces one binary that is both the client and the
+//! Upgrading procmand replaces one binary that is both the client and the
 //! daemon, but the daemon already running keeps the old code until someone
 //! shuts it down. A new client therefore meets an old daemon on every upgrade,
 //! and what it gets back is a `ProcessInfo` missing the fields the new build
@@ -17,9 +17,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use uuid::Uuid;
 
-use procman::{ClientOptions, ProcessFilter, ProcessManager};
+use procmand::{ClientOptions, ProcessFilter, ProcessManager};
 
-/// A `ProcessInfo` as procman serialized it before `chain_id` and `spawn_at`
+/// A `ProcessInfo` as procmand serialized it before `chain_id` and `spawn_at`
 /// existed — what an old daemon still sends. One line: frames are newline
 /// delimited, so a pretty-printed constant would test a truncated frame rather
 /// than a missing field.
@@ -85,7 +85,7 @@ async fn an_older_daemons_reply_names_the_upgrade_step() {
 
     let error = client.list(ProcessFilter::default()).await.unwrap_err();
 
-    let procman::Error::Incompatible(source) = &error else {
+    let procmand::Error::Incompatible(source) = &error else {
         panic!("expected an incompatibility error, got: {error:?}");
     };
     // The frame itself is well formed; it is the new fields that are absent.
@@ -98,8 +98,8 @@ async fn an_older_daemons_reply_names_the_upgrade_step() {
     // An operator reading this in a terminal has to learn two things: which
     // field is missing is not one of them.
     let message = error.to_string();
-    assert!(message.contains("older procman build"), "{message}");
-    assert!(message.contains("procman shutdown"), "{message}");
+    assert!(message.contains("older procmand build"), "{message}");
+    assert!(message.contains("procmand shutdown"), "{message}");
     assert!(message.contains("stops every managed process"), "{message}");
 }
 
@@ -111,7 +111,7 @@ async fn an_older_daemons_subscribe_reply_fails_the_same_way() {
     let error = client.subscribe_all().await.unwrap_err();
 
     assert!(
-        matches!(error, procman::Error::Incompatible(_)),
+        matches!(error, procmand::Error::Incompatible(_)),
         "expected an incompatibility error, got: {error:?}"
     );
 }

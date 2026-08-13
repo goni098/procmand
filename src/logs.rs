@@ -27,7 +27,7 @@ fn prefix(stream: OutputStream) -> &'static str {
 }
 
 /// Split a persisted line back into its stream and the text the process
-/// printed. A line with no marker was written by an older procman (or by hand)
+/// printed. A line with no marker was written by an older procmand (or by hand)
 /// and reads as stdout, so pre-existing log files still tail.
 fn decode(line: &str) -> (OutputStream, String) {
     match line.split_at_checked(STDOUT_PREFIX.len()) {
@@ -210,7 +210,7 @@ mod tests {
     /// Writes `count` lines straight to disk, every fifth one on stderr, and
     /// returns the pairs `tail_file` is expected to read back.
     fn write_log(count: usize) -> (std::path::PathBuf, Vec<(OutputStream, String)>) {
-        let path = std::env::temp_dir().join(format!("procman-tail-{}.log", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("procmand-tail-{}.log", uuid::Uuid::new_v4()));
         let mut file = std::fs::File::create(&path).unwrap();
         let mut lines = Vec::with_capacity(count);
         for index in 0..count {
@@ -247,9 +247,9 @@ mod tests {
 
     #[test]
     fn reads_unmarked_lines_as_stdout() {
-        // A log file written by an older procman, or one a marker-less line
+        // A log file written by an older procmand, or one a marker-less line
         // ended up in: it still tails, attributed to stdout.
-        let path = std::env::temp_dir().join(format!("procman-plain-{}.log", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("procmand-plain-{}.log", uuid::Uuid::new_v4()));
         std::fs::write(&path, "plain\nO|marked\n|bar\n").unwrap();
         assert_eq!(
             tail_file(path.clone(), 10).unwrap(),
@@ -264,7 +264,7 @@ mod tests {
 
     fn rotation_log() -> (std::path::PathBuf, DiskLog) {
         let path =
-            std::env::temp_dir().join(format!("procman-rotate-{}.log", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("procmand-rotate-{}.log", uuid::Uuid::new_v4()));
         // Three lines of "O|line-NNNN" (12 bytes encoded) fit; a fourth rotates.
         let log = DiskLog::with_max_bytes(path.clone(), 36);
         (path, log)

@@ -10,7 +10,7 @@ use crate::{BotKind, OwnerId};
 /// child, carrying that child's own [`ProcessId`] as a string. Not part of
 /// `ProcessSpec::env`: the id doesn't exist until `Manager::spawn` assigns
 /// it, so `Manager::start_record` sets it directly on the child's `Command`.
-pub const PROCESS_ID_ENV: &str = "PROCMAN_PROCESS_ID";
+pub const PROCESS_ID_ENV: &str = "PROCMAND_PROCESS_ID";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ProcessId(Uuid);
@@ -67,7 +67,7 @@ impl std::str::FromStr for ProcessStatus {
     fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
         match value.to_ascii_lowercase().as_str() {
             "starting" => Ok(Self::Starting),
-            // `procman ls` renders Running as "online".
+            // `procmand ls` renders Running as "online".
             "running" | "online" => Ok(Self::Running),
             "stopping" => Ok(Self::Stopping),
             "stopped" => Ok(Self::Stopped),

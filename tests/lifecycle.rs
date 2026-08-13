@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use procman::{
+use procmand::{
     BotKind, ClientOptions, OutputStream, OwnerId, ProcessEvent, ProcessFilter, ProcessManager,
     ProcessSpec, ProcessStatus,
 };
@@ -28,11 +28,11 @@ async fn manager() -> (ProcessManager, ClientOptions) {
 }
 
 fn start_daemon(options: &ClientOptions) {
-    let program = std::env::var_os("CARGO_BIN_EXE_procman")
-        .expect("Cargo did not provide the procman binary path");
+    let program = std::env::var_os("CARGO_BIN_EXE_procmand")
+        .expect("Cargo did not provide the procmand binary path");
     let mut daemon = Command::new(program)
-        .env("PROCMAN_INTERNAL_DAEMON", "1")
-        .env("PROCMAN_SOCKET", &options.socket_path)
+        .env("PROCMAND_INTERNAL_DAEMON", "1")
+        .env("PROCMAND_SOCKET", &options.socket_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -58,9 +58,9 @@ async fn connect_when_ready(options: &ClientOptions) -> ProcessManager {
 
 async fn wait_for_status(
     manager: &ProcessManager,
-    id: procman::ProcessId,
+    id: procmand::ProcessId,
     expected: ProcessStatus,
-) -> procman::ProcessInfo {
+) -> procmand::ProcessInfo {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let info = manager.get(id).await.unwrap().unwrap();
@@ -74,7 +74,7 @@ async fn wait_for_status(
     .expect("process did not reach expected state")
 }
 
-async fn wait_for_log_lines(manager: &ProcessManager, id: procman::ProcessId, count: usize) {
+async fn wait_for_log_lines(manager: &ProcessManager, id: procmand::ProcessId, count: usize) {
     tokio::time::timeout(Duration::from_secs(3), async {
         while manager.logs(id, 50).await.unwrap().len() < count {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -265,7 +265,7 @@ async fn reconfigures_args_between_a_stop_and_the_next_start() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&refused, procman::Error::Daemon { code, .. } if code == "active"),
+        matches!(&refused, procmand::Error::Daemon { code, .. } if code == "active"),
         "{refused}"
     );
 
@@ -357,9 +357,9 @@ async fn subscribe_streams_only_the_given_process() {
     .await
     .expect("did not receive events for the subscribed process");
 
-    let unknown = manager.subscribe(procman::ProcessId::new()).await;
+    let unknown = manager.subscribe(procmand::ProcessId::new()).await;
     assert!(
-        matches!(unknown, Err(procman::Error::Daemon { ref code, .. }) if code == "not_found"),
+        matches!(unknown, Err(procmand::Error::Daemon { ref code, .. }) if code == "not_found"),
         "expected a not_found daemon error, got: {unknown:?}"
     );
 
@@ -462,7 +462,7 @@ async fn failed_spawn_does_not_leave_a_ghost_record() {
         ))
         .await;
     assert!(
-        matches!(result, Err(procman::Error::Daemon { ref code, .. }) if code == "spawn"),
+        matches!(result, Err(procmand::Error::Daemon { ref code, .. }) if code == "spawn"),
         "expected a spawn daemon error, got: {result:?}"
     );
     assert!(
@@ -555,11 +555,11 @@ async fn publishes_all_output_before_the_exit_event() {
 async fn sigterm_stops_the_daemon_and_its_processes() {
     let socket_path = PathBuf::from("/tmp").join(format!("pm-{}.sock", Uuid::new_v4()));
     let options = ClientOptions { socket_path };
-    let program = std::env::var_os("CARGO_BIN_EXE_procman")
-        .expect("Cargo did not provide the procman binary path");
+    let program = std::env::var_os("CARGO_BIN_EXE_procmand")
+        .expect("Cargo did not provide the procmand binary path");
     let mut daemon = Command::new(program)
-        .env("PROCMAN_INTERNAL_DAEMON", "1")
-        .env("PROCMAN_SOCKET", &options.socket_path)
+        .env("PROCMAND_INTERNAL_DAEMON", "1")
+        .env("PROCMAND_SOCKET", &options.socket_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -598,14 +598,14 @@ async fn refuses_to_replace_a_listening_but_unresponsive_daemon() {
     // wedged daemon that still owns its processes.
     let _wedged = tokio::net::UnixListener::bind(&socket_path).unwrap();
 
-    let error = procman::run_daemon(procman::DaemonOptions {
+    let error = procmand::run_daemon(procmand::DaemonOptions {
         socket_path: socket_path.clone(),
     })
     .await
     .unwrap_err();
 
     assert!(
-        matches!(error, procman::Error::DaemonUnresponsive(_)),
+        matches!(error, procmand::Error::DaemonUnresponsive(_)),
         "expected DaemonUnresponsive, got: {error:?}"
     );
     // The wedged daemon's socket must be left in place, not stolen.
@@ -619,7 +619,7 @@ async fn daemon_creates_owner_only_socket_and_log_directories() {
 
     let dir = PathBuf::from("/tmp").join(format!("pm-dir-{}", Uuid::new_v4()));
     let options = ClientOptions {
-        socket_path: dir.join("procman.sock"),
+        socket_path: dir.join("procmand.sock"),
     };
     start_daemon(&options);
     let manager = connect_when_ready(&options).await;

@@ -1,7 +1,7 @@
-//! A client for the isolated `procman` process manager daemon.
+//! A client for the isolated `procmand` process manager daemon.
 //!
 //! Applications connect to an already-running daemon; only the separate
-//! `procman d` CLI command launches it. Every workload is an OS process with
+//! `procmand d` CLI command launches it. Every workload is an OS process with
 //! a required owner id and bot kind. There is no automatic restart mechanism.
 
 mod args;

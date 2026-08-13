@@ -19,13 +19,13 @@ pub struct ClientOptions {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        let socket_path = std::env::var_os("PROCMAN_SOCKET")
+        let socket_path = std::env::var_os("PROCMAND_SOCKET")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
                 let home = std::env::var_os("HOME")
                     .map(PathBuf::from)
                     .unwrap_or_else(std::env::temp_dir);
-                home.join(".procman/procman.sock")
+                home.join(".procmand/procmand.sock")
             });
         Self { socket_path }
     }
@@ -214,8 +214,8 @@ fn no_reply() -> std::io::Error {
     std::io::Error::new(
         std::io::ErrorKind::UnexpectedEof,
         "the daemon closed the connection without replying; it may be an older \
-         procman build that does not understand this request — restart it with \
-         `procman shutdown` and `procman d`",
+         procmand build that does not understand this request — restart it with \
+         `procmand shutdown` and `procmand d`",
     )
 }
 

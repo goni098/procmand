@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use procman::{BotKind, ClientOptions, ProcessManager, ProcessSpec};
+use procmand::{BotKind, ClientOptions, ProcessManager, ProcessSpec};
 use uuid::Uuid;
 
 fn cargo_binary(name: &str) -> PathBuf {
@@ -24,9 +24,9 @@ fn mock_binary(name: &str) -> PathBuf {
 }
 
 fn cli(socket_path: &Path, args: &[&str]) -> Output {
-    Command::new(cargo_binary("procman"))
+    Command::new(cargo_binary("procmand"))
         .args(args)
-        .env("PROCMAN_SOCKET", socket_path)
+        .env("PROCMAND_SOCKET", socket_path)
         .output()
         .unwrap()
 }
@@ -43,17 +43,17 @@ fn stdout_of(output: &Output) -> String {
 #[tokio::test]
 async fn cli_starts_lists_and_shuts_down_daemon() {
     let socket_path = PathBuf::from("/tmp").join(format!("pm-{}.sock", Uuid::new_v4()));
-    let output = Command::new(cargo_binary("procman"))
+    let output = Command::new(cargo_binary("procmand"))
         .arg("status")
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stdout).contains("not running"));
 
-    let output = Command::new(cargo_binary("procman"))
+    let output = Command::new(cargo_binary("procmand"))
         .arg("d")
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .output()
         .unwrap();
     assert!(
@@ -61,11 +61,11 @@ async fn cli_starts_lists_and_shuts_down_daemon() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("procman daemon started"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("procmand daemon started"));
 
-    let output = Command::new(cargo_binary("procman"))
+    let output = Command::new(cargo_binary("procmand"))
         .arg("status")
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -87,17 +87,17 @@ async fn cli_starts_lists_and_shuts_down_daemon() {
         .await
         .unwrap();
 
-    let output = Command::new(cargo_binary("procman"))
+    let output = Command::new(cargo_binary("procmand"))
         .arg("ls")
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .output()
         .unwrap();
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("cli-visible-bot"));
 
-    let mut list = Command::new(cargo_binary("procman"))
+    let mut list = Command::new(cargo_binary("procmand"))
         .args(["ls", "--watch"])
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -125,9 +125,9 @@ async fn cli_starts_lists_and_shuts_down_daemon() {
         .unwrap();
     assert!(row.trim_end().ends_with('-'), "{row}");
 
-    let output = Command::new(cargo_binary("procman"))
+    let output = Command::new(cargo_binary("procmand"))
         .arg("shutdown")
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .output()
         .unwrap();
     assert!(
@@ -135,10 +135,10 @@ async fn cli_starts_lists_and_shuts_down_daemon() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("procman daemon stopped"));
-    let output = Command::new(cargo_binary("procman"))
+    assert!(String::from_utf8_lossy(&output.stdout).contains("procmand daemon stopped"));
+    let output = Command::new(cargo_binary("procmand"))
         .arg("status")
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
@@ -299,9 +299,9 @@ async fn cli_drives_the_full_process_lifecycle() {
     assert_eq!(logs.lines().count(), 2);
     assert!(logs.contains("stdout tick") || logs.contains("stderr tick"));
 
-    let mut follow = Command::new(cargo_binary("procman"))
+    let mut follow = Command::new(cargo_binary("procmand"))
         .args(["logs", prefix, "--follow", "-n", "0"])
-        .env("PROCMAN_SOCKET", &socket_path)
+        .env("PROCMAND_SOCKET", &socket_path)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()

@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use clap::{Parser, Subcommand};
-use procman::{
+use procmand::{
     BotKind, ClientOptions, DaemonOptions, OwnerId, ProcessEvent, ProcessFilter, ProcessId,
     ProcessInfo, ProcessManager, ProcessStatus, run_daemon,
 };
 
 #[derive(Parser)]
-#[command(name = "procman", about = "Manage isolated bot processes")]
+#[command(name = "procmand", about = "Manage isolated bot processes")]
 struct Cli {
     #[command(subcommand)]
     command: CommandName,
@@ -64,7 +64,7 @@ enum CommandName {
     ///
     /// Reconfiguring a process is `stop`, `set`, `start`: the id, the log file,
     /// and the exit history survive the edit. Pass the new args after `--`:
-    /// `procman set 1a2b -- --rpc-url https://rpc --slippage 1`.
+    /// `procmand set 1a2b -- --rpc-url https://rpc --slippage 1`.
     Set {
         /// Process id (full UUID or unique prefix).
         id: String,
@@ -100,7 +100,7 @@ enum CommandName {
 
 #[tokio::main]
 async fn main() {
-    if std::env::var_os("PROCMAN_INTERNAL_DAEMON").is_some() {
+    if std::env::var_os("PROCMAND_INTERNAL_DAEMON").is_some() {
         finish(daemon().await);
         return;
     }
@@ -127,33 +127,33 @@ async fn main() {
     finish(result);
 }
 
-fn finish(result: procman::Result<()>) {
+fn finish(result: procmand::Result<()>) {
     if let Err(error) = result {
-        eprintln!("procman: {error}");
+        eprintln!("procmand: {error}");
         std::process::exit(1);
     }
 }
 
-async fn connect() -> procman::Result<ProcessManager> {
+async fn connect() -> procmand::Result<ProcessManager> {
     ProcessManager::connect(ClientOptions::default()).await
 }
 
-async fn start_daemon() -> procman::Result<()> {
+async fn start_daemon() -> procmand::Result<()> {
     let options = ClientOptions::default();
     if ProcessManager::connect(options.clone()).await.is_ok() {
-        print_line("procman daemon is already running")?;
+        print_line("procmand daemon is already running")?;
         return Ok(());
     }
 
     let program = std::env::current_exe()?;
     let mut daemon = Command::new(&program)
-        .env("PROCMAN_INTERNAL_DAEMON", "1")
-        .env("PROCMAN_SOCKET", &options.socket_path)
+        .env("PROCMAND_INTERNAL_DAEMON", "1")
+        .env("PROCMAND_SOCKET", &options.socket_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|source| procman::Error::DaemonStart {
+        .map_err(|source| procmand::Error::DaemonStart {
             program: program.display().to_string(),
             source,
         })?;
@@ -165,7 +165,7 @@ async fn start_daemon() -> procman::Result<()> {
     loop {
         match ProcessManager::connect(options.clone()).await {
             Ok(_) => {
-                print_line("procman daemon started")?;
+                print_line("procmand daemon started")?;
                 return Ok(());
             }
             Err(error) if tokio::time::Instant::now() >= deadline => return Err(error),
@@ -174,7 +174,7 @@ async fn start_daemon() -> procman::Result<()> {
     }
 }
 
-async fn daemon() -> procman::Result<()> {
+async fn daemon() -> procmand::Result<()> {
     #[cfg(unix)]
     let _ = nix::unistd::setsid();
     run_daemon(DaemonOptions {
@@ -188,7 +188,7 @@ async fn list(
     owner: Option<i64>,
     kind: Option<String>,
     status: Option<ProcessStatus>,
-) -> procman::Result<()> {
+) -> procmand::Result<()> {
     let filter = ProcessFilter {
         owner_id: owner.map(OwnerId::new),
         bot_kind: kind.map(BotKind::new).transpose()?,
@@ -216,7 +216,7 @@ async fn list(
     }
 }
 
-async fn start(id: &str) -> procman::Result<()> {
+async fn start(id: &str) -> procmand::Result<()> {
     let manager = connect().await?;
     let id = resolve_id(&manager, id).await?;
     let info = manager.start(id).await?;
@@ -229,7 +229,7 @@ async fn start(id: &str) -> procman::Result<()> {
     Ok(())
 }
 
-async fn stop(id: Option<&str>, all: bool) -> procman::Result<()> {
+async fn stop(id: Option<&str>, all: bool) -> procmand::Result<()> {
     let manager = connect().await?;
     if all {
         let stopped = manager.stop_all().await?;
@@ -258,7 +258,7 @@ async fn stop(id: Option<&str>, all: bool) -> procman::Result<()> {
     Ok(())
 }
 
-async fn flush(id: Option<&str>, all: bool) -> procman::Result<()> {
+async fn flush(id: Option<&str>, all: bool) -> procmand::Result<()> {
     let manager = connect().await?;
     if all {
         manager.flush_all().await?;
@@ -272,7 +272,7 @@ async fn flush(id: Option<&str>, all: bool) -> procman::Result<()> {
     Ok(())
 }
 
-async fn remove(id: &str) -> procman::Result<()> {
+async fn remove(id: &str) -> procmand::Result<()> {
     let manager = connect().await?;
     let id = resolve_id(&manager, id).await?;
     manager.remove(id).await?;
@@ -280,7 +280,7 @@ async fn remove(id: &str) -> procman::Result<()> {
     Ok(())
 }
 
-async fn get(id: &str) -> procman::Result<()> {
+async fn get(id: &str) -> procmand::Result<()> {
     let manager = connect().await?;
     let id = resolve_id(&manager, id).await?;
     let info = manager
@@ -335,7 +335,7 @@ async fn get(id: &str) -> procman::Result<()> {
     Ok(())
 }
 
-async fn set(id: &str, args: Vec<String>) -> procman::Result<()> {
+async fn set(id: &str, args: Vec<String>) -> procmand::Result<()> {
     let manager = connect().await?;
     let id = resolve_id(&manager, id).await?;
     let spec = manager.set_args(id, args).await?;
@@ -355,7 +355,7 @@ async fn set(id: &str, args: Vec<String>) -> procman::Result<()> {
 ///              slippage: 1
 /// ```
 fn print_args(stdout: &mut impl Write, args: &[OsString]) -> io::Result<()> {
-    let options = procman::options(args);
+    let options = procmand::options(args);
     if options.is_empty() {
         return writeln!(stdout, "{:<12} -", "args:");
     }
@@ -366,7 +366,7 @@ fn print_args(stdout: &mut impl Write, args: &[OsString]) -> io::Result<()> {
     Ok(())
 }
 
-async fn logs(id: &str, lines: u32, follow: bool) -> procman::Result<()> {
+async fn logs(id: &str, lines: u32, follow: bool) -> procmand::Result<()> {
     let manager = connect().await?;
     let id = resolve_id(&manager, id).await?;
     if !follow {
@@ -422,18 +422,18 @@ async fn logs(id: &str, lines: u32, follow: bool) -> procman::Result<()> {
     }
 }
 
-async fn status_daemon() -> procman::Result<()> {
+async fn status_daemon() -> procmand::Result<()> {
     match connect().await {
-        Ok(_) => print_line("procman daemon is running")?,
+        Ok(_) => print_line("procmand daemon is running")?,
         Err(_) => {
-            print_line("procman daemon is not running")?;
+            print_line("procmand daemon is not running")?;
             std::process::exit(1);
         }
     }
     Ok(())
 }
 
-async fn shutdown() -> procman::Result<()> {
+async fn shutdown() -> procmand::Result<()> {
     let options = ClientOptions::default();
     let manager = ProcessManager::connect(options.clone()).await?;
     manager.shutdown_daemon().await?;
@@ -449,13 +449,13 @@ async fn shutdown() -> procman::Result<()> {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    print_line("procman daemon stopped")?;
+    print_line("procmand daemon stopped")?;
     Ok(())
 }
 
 /// Resolve a CLI-supplied id: a full UUID, or a unique prefix of one as shown
 /// in the `ls` table.
-async fn resolve_id(manager: &ProcessManager, needle: &str) -> procman::Result<ProcessId> {
+async fn resolve_id(manager: &ProcessManager, needle: &str) -> procmand::Result<ProcessId> {
     if let Ok(id) = needle.parse::<ProcessId>() {
         return Ok(id);
     }
@@ -475,7 +475,7 @@ async fn resolve_id(manager: &ProcessManager, needle: &str) -> procman::Result<P
     }
 }
 
-fn invalid_input(message: String) -> procman::Error {
+fn invalid_input(message: String) -> procmand::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, message).into()
 }
 
@@ -488,7 +488,7 @@ fn print_processes(processes: &[ProcessInfo], clear: bool) -> io::Result<()> {
     if clear {
         write!(stdout, "\x1b[2J\x1b[H")?;
     }
-    // Timestamps are UTC, like every other time procman prints.
+    // Timestamps are UTC, like every other time procmand prints.
     writeln!(
         stdout,
         "{:<8} {:<18} {:>10} {:<10} {:>7} {:>7} {:<8} {:>6} {:<14} {:<14} EXITED",
