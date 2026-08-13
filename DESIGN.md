@@ -1,36 +1,36 @@
-# procman design
+# procmand design
 
 ## Goal
 
-`procman` is a PM2-style process manager for Rust applications. An application
-uses the `procman` crate only as a client, while a separately started `procman`
+`procmand` is a PM2-style process manager for Unix. An application uses the
+`procmand` crate only as a client, while a separately started `procmand`
 daemon process owns and monitors the managed OS processes. Applications never
 launch the daemon implicitly.
 
-Every managed process has three required Botplane metadata fields:
+Every managed process carries free-form metadata:
 
-- `owner_id`: the application owner to which the process belongs.
-- `bot_kind`: the kind of bot running in the process.
-- `chain_id`: the chain the bot trades on (`-1` for Solana).
+- `labels`: a `key -> value` map the application chooses (e.g. `app=indexer`,
+  `env=prod`), used for listing and filtering.
 
-The application, daemon, and bots are isolated OS processes:
+The application, daemon, and children are isolated OS processes:
 
 ```text
-application using procman
+application using procmand
           |
           | JSON over Unix socket
           v
-      procman daemon
-        |-- bot process A
-        |-- bot process B
-        `-- bot process C
+      procmand daemon
+        |-- child process A
+        |-- child process B
+        `-- child process C
 ```
 
 Dropping or crashing the application does not destroy the daemon registry or
-the bots. A different application process can connect to the same daemon and
-see the same list. Process definitions and runtime state are not persisted, so
-a machine restart or daemon shutdown destroys the registry and a newly started
-daemon returns an empty list. Process stdout/stderr logs are persisted to disk.
+the children. A different application process can connect to the same daemon
+and see the same list. Process definitions and runtime state are not
+persisted, so a machine restart or daemon shutdown destroys the registry and a
+newly started daemon returns an empty list. Process stdout/stderr logs are
+persisted to disk.
 
 ### Upgrades
 
@@ -43,20 +43,20 @@ request it cannot read with an explicit error, and the client reports a reply it
 cannot read as `incompatible`, naming the fix.
 
 There is no negotiation and no compatibility shim, because there is nothing to
-preserve: the registry is in memory, so the upgrade is `procman shutdown` then
-`procman d`. That stops every managed process, which makes a field added here a
-release that costs bot downtime — worth batching such changes rather than
+preserve: the registry is in memory, so the upgrade is `procmand shutdown` then
+`procmand d`. That stops every managed process, which makes a field added here
+a release that costs downtime — worth batching such changes rather than
 shipping them one at a time.
 
 ### Required capabilities
 
 - Connect to an already-running daemon and fail clearly when it is unavailable.
-- Provide a `procman d` CLI command that starts the daemon.
-- Provide `procman ls` with an optional `--watch` (`-w`) live view and
-  owner/kind/status filters.
+- Provide a `procmand d` CLI command that starts the daemon.
+- Provide `procmand ls` with an optional `--watch` (`-w`) live view and
+  label/status filters.
 - Provide CLI commands for every client API except `spawn`.
-- Start an arbitrary trusted executable.
-- Require `owner_id`, `bot_kind`, and `chain_id` when creating a process.
+- Start an arbitrary trusted executable, or a script through an explicitly
+  given interpreter.
 - Stop a process and its descendants.
 - Explicitly start a previously stopped or exited process again.
 - Read back the spec a process starts with, and replace the args of an inactive
@@ -74,11 +74,15 @@ shipping them one at a time.
 
 - No automatic process restart, restart policy, backoff, or crash-loop logic.
 - No database, process state file, or resurrection after daemon/machine restart.
-- No authorization. `owner_id` is metadata; the application authorizes callers.
-- No bot registry or config validation. `bot_kind` is metadata.
-- No hostile-code sandbox. Bots have separate address spaces, but resource and
-  security isolation with cgroups, containers, namespaces, or seccomp is later
-  work.
+- No authorization. Labels are metadata; the application authorizes callers.
+- No registry of known workloads or config validation. Labels are not
+  interpreted by the daemon.
+- No interpreter auto-detection: the daemon never infers `node` or `python3`
+  from a file extension or shebang — the spec says so explicitly or the
+  program runs as-is.
+- No hostile-code sandbox. Children have separate address spaces, but resource
+  and security isolation with cgroups, containers, namespaces, or seccomp is
+  later work.
 
 ## Design
 
@@ -88,13 +92,13 @@ The crate exposes a client named `ProcessManager`. It contains only connection
 information and does not hold the process registry. Clones and completely
 separate application processes see the same state when they use the same socket.
 
-The daemon-mode `procman` process owns the in-memory registry, child handles, output readers, lifecycle
-monitors, and process-group signaling. It remains alive after the client that
-started it exits.
+The daemon-mode `procmand` process owns the in-memory registry, child handles,
+output readers, lifecycle monitors, and process-group signaling. It remains
+alive after the client that started it exits.
 
-The default socket is `$HOME/.procman/procman.sock`. `ClientOptions` can select a
-different socket. `PROCMAN_SOCKET` changes the default for both the library and
-CLI, supporting isolated daemon instances in tests or deployments.
+The default socket is `$HOME/.procmand/procmand.sock`. `ClientOptions` can
+select a different socket. `PROCMAND_SOCKET` changes the default for both the
+library and CLI, supporting isolated daemon instances in tests or deployments.
 
 ```rust
 pub struct ClientOptions {
@@ -109,32 +113,34 @@ The CLI mirrors every client API except `spawn` (specs come from trusted
 applications, not the command line):
 
 ```text
-procman d                  # start a detached daemon, or report that it is already running
-procman ls                 # print one live process-state snapshot
-procman ls -w              # continuously refresh the live table until Ctrl-C
-procman ls --owner 42 --kind sol-vol --status stopped   # filtered list
-procman start <id>         # start a stopped/exited/failed process again
-procman stop <id>          # stop a process and its descendants
-procman rm <id>            # remove an inactive process from the registry
-procman get <id>           # print one process's details, args as option: value
-procman set <id> -- <args> # replace the args an inactive process starts with
-procman logs <id> [-n 50]  # print the persisted log tail
-procman logs <id> -f       # print the tail, then follow live output until Ctrl-C
-procman status             # check daemon health (exit 0 running, exit 1 stopped)
-procman shutdown           # stop all processes and shut down the daemon
+procmand d                  # start a detached daemon, or report that it is already running
+procmand ls                 # print one live process-state snapshot
+procmand ls -w              # continuously refresh the live table until Ctrl-C
+procmand ls --label app=indexer --label env=prod --status stopped   # filtered list
+procmand start <id>         # start a stopped/exited/failed process again
+procmand stop <id>          # stop a process and its descendants
+procmand rm <id>            # remove an inactive process from the registry
+procmand get <id>           # print one process's details, args as option: value
+procmand set <id> -- <args> # replace the args an inactive process starts with
+procmand logs <id> [-n 50]  # print the persisted log tail
+procmand logs <id> -f       # print the tail, then follow live output until Ctrl-C
+procmand status             # check daemon health (exit 0 running, exit 1 stopped)
+procmand shutdown           # stop all processes and shut down the daemon
 ```
 
 `<id>` is a full process UUID or a unique prefix of one, as shown in the `ls`
 table. Ambiguous or unknown prefixes are reported as errors.
 
-The `ls` table is `ID NAME OWNER KIND CHAIN PID STATUS UPTIME SPAWNED STARTED
-EXITED`. Its three timestamps are UTC and abbreviated to `%m-%d %H:%M:%S`, since
-a full RFC 3339 string would cost 25 columns each; `get` prints them in full.
-`SPAWNED` dates the process and `STARTED`/`EXITED` date its current child, so a
-restarted bot shows an old `SPAWNED` next to a fresh `STARTED`, and a live one
-shows no `EXITED` at all.
+The `ls` table is `ID NAME LABELS PID STATUS UPTIME SPAWNED STARTED EXITED`.
+`LABELS` renders as `key=value` pairs joined with commas, in key order, and is
+truncated to fit; `get` prints them in full, one per line. The three
+timestamps are UTC and abbreviated to `%m-%d %H:%M:%S`, since a full RFC 3339
+string would cost 25 columns each; `get` prints them in full. `SPAWNED` dates
+the process and `STARTED`/`EXITED` date its current child, so a restarted
+process shows an old `SPAWNED` next to a fresh `STARTED`, and a live one shows
+no `EXITED` at all.
 
-`procman d` launches the same executable with a private environment marker,
+`procmand d` launches the same executable with a private environment marker,
 detaches it from the terminal/session, waits for readiness, and exits. Daemon
 mode is not a CLI command. Users install and deploy only one binary.
 
@@ -156,25 +162,30 @@ can receive a different PID each time it is explicitly started.
 
 ```rust
 pub struct ProcessId(Uuid);
-pub struct OwnerId(i64);
-pub struct BotKind(String);
 
 pub struct ProcessSpec {
     pub name: String,
-    pub owner_id: OwnerId,
-    pub bot_kind: BotKind,
-    pub chain_id: i64,
+    pub labels: BTreeMap<String, String>,
     pub program: PathBuf,
+    pub interpreter: Option<PathBuf>,
     pub args: Vec<OsString>,
     pub cwd: Option<PathBuf>,
-    pub env: HashMap<OsString, OsString>,
+    pub env: HashMap<String, String>,
     pub stop_timeout: Duration,
     pub spawn_at: DateTime<Utc>,
 }
 ```
 
-Only `ProcessId` identifies a process. `name`, `owner_id`, `bot_kind`, and
-`chain_id` are metadata and may repeat freely across processes.
+Only `ProcessId` identifies a process. `name` and `labels` are metadata and
+may repeat freely across processes. Label keys must be non-empty; values are
+unconstrained.
+
+`interpreter`, when set, makes the daemon launch `interpreter program args...`
+instead of `program args...` — this is how Node.js and Python scripts run
+without an exec bit or shebang of their own. The interpreter is part of the
+definition, like `program`: `set_args` replaces only `args`, never either of
+them. A script belongs in `program`, never as the first arg, both so the
+definition reads honestly and because `options()` drops positionals.
 
 `spawn_at` is stamped when the spec is created for the spawn and is mirrored
 onto `ProcessInfo`, so readers get it without asking for the spec — a spec
@@ -195,7 +206,7 @@ unpredictable later time. Reconfiguring is therefore `stop`, `set_args`,
 launch reads the spec once, under the same per-process lock that guards the
 edit, so no child ever starts from a half-applied spec.
 
-Args carry bot private keys, so a spec crosses the socket only in reply to an
+Args may carry secrets, so a spec crosses the socket only in reply to an
 explicit `spec`/`set_args` request. It is never part of `ProcessInfo`, which
 rides in every event frame and in the `ls` table.
 
@@ -203,9 +214,9 @@ An arg list is a flat `Vec<OsString>` because that is what a process is
 started with. `options(&[OsString]) -> Vec<(String, String)>` and
 `options_map(&[OsString]) -> HashMap<String, String>` read it back as the
 options it sets, keyed by the snake_case name of the flag — the name of the
-matching field on the bot's clap `Cli`, so `--rpc-url https://rpc` is
+matching field on the child's clap `Cli`, so `--rpc-url https://rpc` is
 `rpc_url = "https://rpc"`. A valueless flag reads as `"true"`. What the arg
-list alone cannot say without the bot's clap definition is not guessed at: a
+list alone cannot say without the child's clap definition is not guessed at: a
 value starting with `-` reads as the next flag, and a positional argument,
 having no flag to name it, is dropped.
 
@@ -239,12 +250,16 @@ pub fn options(args: &[OsString]) -> Vec<(String, String)>;
 pub fn options_map(args: &[OsString]) -> HashMap<String, String>;
 ```
 
+`ProcessFilter` holds a label map and an optional status. Label filtering is
+subset matching: every entry in the filter must be present with the same value
+on the process; an empty map matches everything.
+
 There is intentionally no `restart` method. An application that wants a manual
 restart explicitly calls `stop` followed by `start`.
 
-Dropping `ProcessManager` only closes that client. It does not stop bots or the
-daemon. `shutdown_daemon` stops and reaps every child, replies to the caller,
-removes the socket, and exits the daemon.
+Dropping `ProcessManager` only closes that client. It does not stop children or
+the daemon. `shutdown_daemon` stops and reaps every child, replies to the
+caller, removes the socket, and exits the daemon.
 
 ### Runtime state
 
@@ -305,8 +320,8 @@ Stopping performs:
 5. Wait until the monitor reaps the main child.
 6. Mark it `Stopped` and return the final snapshot.
 
-This separates bot memory and failures from both the application and daemon.
-It is not a resource sandbox: a bot can still consume shared host resources.
+This separates child memory and failures from both the application and daemon.
+It is not a resource sandbox: a child can still consume shared host resources.
 
 The post-SIGKILL wait is bounded: if the group still has members after the
 reap window (a member stuck in uninterruptible sleep), `stop` returns an
@@ -320,15 +335,15 @@ locks serialize concurrent start/stop/remove calls, and manager locks are not
 held across process I/O or awaits.
 
 Stdout and stderr are drained concurrently. Live events are tagged with
-process id, owner id, bot kind, stream, and timestamp. Output is decoded
-lossily and capped at a configured maximum line length. Before a live event is
-published, the daemon appends the line to `<socket-dir>/logs/<process-id>.log`,
-prefixed with a two-character stream marker — `O|` for stdout, `E|` for stderr
-— and nothing else. Both streams share one file, so the file preserves the
-order the process actually printed in, and the marker is what lets a later read
-tell the streams apart; a line with no marker (an older file, or one written by
-hand) reads back as stdout. The format stays greppable — `grep '^E|' <id>.log`
-is the stderr log — at the cost of `cat` showing the marker.
+process id, process name, stream, and timestamp. Output is decoded lossily and
+capped at a configured maximum line length. Before a live event is published,
+the daemon appends the line to `<socket-dir>/logs/<process-id>.log`, prefixed
+with a two-character stream marker — `O|` for stdout, `E|` for stderr — and
+nothing else. Both streams share one file, so the file preserves the order the
+process actually printed in, and the marker is what lets a later read tell the
+streams apart; a line with no marker (an older file, or one written by hand)
+reads back as stdout. The format stays greppable — `grep '^E|' <id>.log` is
+the stderr log — at the cost of `cat` showing the marker.
 
 `logs(id, lines)` reads the tail of that file without loading the entire file,
 returns at most the requested number of lines as `(stream, line)` pairs, and
@@ -347,18 +362,18 @@ deletes the rotated chain.
 - A successful natural exit is recorded as `Exited`.
 - A stopped process remains registered until removed.
 - No process is restarted automatically.
-- If an application exits, the daemon and bots continue.
-- If the daemon shuts down, it stops all bots. SIGTERM or SIGINT to the
-  daemon triggers the same graceful shutdown as `procman shutdown`.
-- If the machine restarts, daemon memory and all bot processes disappear.
+- If an application exits, the daemon and children continue.
+- If the daemon shuts down, it stops all children. SIGTERM or SIGINT to the
+  daemon triggers the same graceful shutdown as `procmand shutdown`.
+- If the machine restarts, daemon memory and all child processes disappear.
 - Connecting afterward starts a fresh daemon whose list is empty.
 
 ### Module layout
 
 ```text
-crates/procman/
+procmand/
 |-- src/
-|   |-- main.rs          # the procman CLI
+|   |-- main.rs          # the procmand CLI
 |   |-- client.rs
 |   |-- daemon.rs
 |   |-- protocol.rs
@@ -371,21 +386,24 @@ crates/procman/
 |   |-- output.rs
 |   |-- platform/unix.rs
 |   `-- error.rs
-`-- tests/{lifecycle,binaries,cli}.rs
+`-- tests/{lifecycle,binaries,cli,interpreter,version_skew,subscription_cleanup}.rs
 ```
 
 ### Acceptance requirements
 
-- Dropping the application client does not stop the daemon or bot.
-- Connecting before `procman d` returns an error and starts nothing.
-- `procman d` starts a detached daemon and `procman ls` renders its live state.
-- `procman shutdown` waits for the daemon socket to disappear.
+- Dropping the application client does not stop the daemon or its children.
+- Connecting before `procmand d` returns an error and starts nothing.
+- `procmand d` starts a detached daemon and `procmand ls` renders its live state.
+- `procmand shutdown` waits for the daemon socket to disappear.
 - A second client sees processes created by the first client.
 - A fresh daemon has an empty list.
 - A reply from an older daemon fails as `incompatible` and names the restart
   that fixes it, rather than surfacing a bare deserialization error.
-- `owner_id`, `bot_kind`, and `chain_id` survive protocol round trips and
-  filtering.
+- Labels survive protocol round trips, and filtering is subset matching over
+  them, combinable with a status filter.
+- A spec with an interpreter runs `interpreter program args...`, so a plain
+  script file with no exec bit runs; an empty interpreter is rejected as
+  `empty_interpreter`.
 - Args survive a protocol round trip, `set_args` on an active process fails with
   `active`, and after a stop the edited args are what the next start runs with —
   under the same id and log file.
